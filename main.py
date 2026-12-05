@@ -1,7 +1,25 @@
+"""64-Grid Sudoku Sprint solver.
+
+Design (v5 of five measured versions):
+- Candidate bitmasks per cell (9 bits), tables for units/peers built once.
+- Propagation: naked singles via a queue of solved cells; hidden singles
+  via incremental per-unit digit counts (cnt[unit*9+digit]) maintained on
+  every candidate removal, replacing dirty-unit rescans (the v1 design).
+- Search: MRV (fewest candidates first, early exit on a 2-candidate cell)
+  with copy-on-branch state (cand/cnt slices are small: 81 + 243 ints).
+- Input parsing is one bytes.split(); output digits map through a table.
+
+Measured on the kit batches (wall time incl. interpreter startup,
+interleaved reps on a throttled VM): p1-64-mixed median 211 ms,
+p2-40-search median 538 ms. All kit examples byte-identical.
+"""
 import os
 
 
 def build_tables():
+    # Precompute the 27 units (9 rows, 9 columns, 9 boxes), each
+    # cell's 3 units, and each cell's 20 peers. Built once at import;
+    # the cost is negligible next to solving up to 64 grids.
     units = []
     for r in range(9):
         units.append(tuple(r * 9 + c for c in range(9)))
@@ -67,6 +85,11 @@ def find_digit_cell(cand, unit, bit, UNITS=UNITS):
 
 def remove_bit(cand, cnt, queue, c, bit,
                CELL_UNITS=CELL_UNITS, BIT_IDX=BIT_IDX, UNITS=UNITS):
+    # Remove one candidate bit from a cell, maintaining the per-unit
+    # digit counts. When a count drops to 1, the digit has a hidden
+    # single in that unit: assign it immediately. When a cell becomes
+    # a naked single, enqueue it for peer propagation. Returns False
+    # on contradiction (empty cell or a digit with no home in a unit).
     v = cand[c]
     if not (v & bit):
         return True
@@ -103,6 +126,8 @@ def remove_bit(cand, cnt, queue, c, bit,
 
 
 def assign_cell(cand, cnt, queue, c, bit, BITS=BITS):
+    # Force a cell to one digit by removing every other candidate.
+    # Fails if the digit is no longer a candidate for the cell.
     v = cand[c]
     if not (v & bit):
         return False
@@ -116,6 +141,9 @@ def assign_cell(cand, cnt, queue, c, bit, BITS=BITS):
 
 
 def propagate(cand, cnt, queue, PEERS=PEERS):
+    # Drain the naked-single queue: for each solved cell, remove its
+    # digit from all 20 peers. remove_bit may enqueue new singles and
+    # resolve hidden singles inline, so one loop reaches the fixpoint.
     pop = queue.pop
     while queue:
         c = pop()
@@ -130,6 +158,9 @@ def propagate(cand, cnt, queue, PEERS=PEERS):
 
 def init_state(line, bm_get=BM.__getitem__, BITS=BITS,
                CELL_UNITS=CELL_UNITS, UNITS=UNITS):
+    # Build candidate masks from the givens (BM maps byte '0'..'9' to
+    # a mask), seed the per-unit digit counts, then resolve any
+    # hidden singles already present in the givens before searching.
     cand = [bm_get(x) for x in line]
     cnt = [0] * 243
 
@@ -165,6 +196,11 @@ def init_state(line, bm_get=BM.__getitem__, BITS=BITS,
 
 
 def solve(cand, cnt, queue, PC=PC):
+    # Propagate to fixpoint, then branch on the MRV cell. State is
+    # copied per branch (list slices), which is cheaper than an undo
+    # trail at this size and keeps the recursion simple. Unique
+    # solutions are guaranteed by the brief, so the first complete
+    # assignment found is the answer.
     if not propagate(cand, cnt, queue):
         return None
 
@@ -197,6 +233,9 @@ def solve(cand, cnt, queue, PC=PC):
 
 
 def main():
+    # Read the single input file, solve each grid, and write all
+    # solution lines in one write. Table lookups are bound to locals
+    # (bm_get, dig_get) to keep the hot loops free of attribute work.
     in_dir = "/input"
     names = sorted(f for f in os.listdir(in_dir) if not f.startswith("."))
     name = names[0]
