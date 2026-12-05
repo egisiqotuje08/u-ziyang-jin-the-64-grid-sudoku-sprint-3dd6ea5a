@@ -183,6 +183,9 @@ def init_state(line, bm_get=BM.__getitem__, BITS=BITS,
 
     queue = [i for i, v in enumerate(cand) if not (v & (v - 1))]
 
+    # Seed pass: any digit with exactly one candidate cell in a unit
+    # is a hidden single in the givens; assign those before search
+    # so propagation starts from the strongest possible state.
     for idx in range(243):
         n = cnt[idx]
         if n <= 0:
@@ -280,6 +283,9 @@ def main():
         else:
             append(bytes(map(dig_get, res)))
 
+    # Output name mirrors the input name with .in replaced by .out,
+    # per the kit contract; all solution lines join with LF and the
+    # file ends with a trailing LF.
     if name.endswith(".in"):
         oname = name[:-3] + ".out"
     else:
