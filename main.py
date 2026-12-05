@@ -48,6 +48,15 @@ def build_tables():
 
 UNITS, CELL_UNITS, PEERS = build_tables()
 
+# Lookup tables for 9-bit candidate masks:
+#   PC[i]      population count of mask i (candidate count)
+#   BITS[i]    tuple of single-bit masks present in i
+#   BIT_IDX[b] digit index 0..8 for a single-bit mask b
+#   DIG[b]     output byte ('1'..'9') for a solved mask b
+#   BM[byte]   candidate mask for an input byte: '0' -> all nine
+#              digits (511), '1'..'9' -> the matching single bit.
+# Tables are built once at import; the loops below are trivial.
+
 PC = [0] * 512
 BITS = [[] for _ in range(512)]
 BIT_IDX = [0] * 512
@@ -219,6 +228,9 @@ def solve(cand, cnt, queue, PC=PC):
     if bc < 0:
         return cand
 
+    # Try each candidate of the MRV cell on a copied state.
+    # Copying 81 + 243 small ints beats maintaining an undo trail
+    # here, and most grids finish in propagation without branching.
     v = cand[bc]
     for bit in BITS[v]:
         new_cand = cand[:]
@@ -243,6 +255,8 @@ def main():
     with open(os.path.join(in_dir, name), "rb") as f:
         data = f.read()
 
+    # Input format: first token N, then N 81-digit grid lines.
+    # Splitting on whitespace handles LF/CRLF and any spacing.
     tokens = data.split()
     n = int(tokens[0])
     grids = tokens[1:1 + n]
@@ -254,6 +268,9 @@ def main():
     for line in grids:
         cand, cnt, queue = init_state(line)
         if cand is None:
+            # Contradictory givens cannot occur under the brief
+            # (unique solutions guaranteed); echo the grid rather
+            # than crash, so one bad grid never sinks the batch.
             append(bytes(line))
             continue
 
